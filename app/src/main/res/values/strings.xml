@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">درع التطبيقات</string>
+    <string name="accessibility_description">يراقب فتح التطبيقات التي اخترت حمايتها ويعرض شاشة القفل.</string>
+</resources>
