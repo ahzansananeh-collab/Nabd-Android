@@ -1,29 +1,58 @@
 package com.quick.applock;
+
 import android.accessibilityservice.AccessibilityService;
 import android.content.Intent;
 import android.view.accessibility.AccessibilityEvent;
 import java.util.Set;
 
+/**
+ * Watches foreground app changes. The lock screen owns the foreground while
+ * authentication is pending; a package is considered unlocked only for the
+ * current foreground visit.
+ */
 public class LockService extends AccessibilityService {
-    private String currentPackage="";
-    static volatile String unlockedPackage="";
-    @Override public void onAccessibilityEvent(AccessibilityEvent event){
-        if(event==null||event.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)return;
-        CharSequence cs=event.getPackageName(); if(cs==null)return;
-        String pkg=cs.toString(); if(pkg.equals(getPackageName()))return;
-        if(!pkg.equals(currentPackage)){
-            currentPackage=pkg;
-            if(!pkg.equals(unlockedPackage)){
-                Set<String> locked=AppPrefs.getLockedPackages(this);
-                if(locked.contains(pkg)){
-                    Intent i=new Intent(this,LockActivity.class);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                    i.putExtra(LockActivity.EXTRA_PACKAGE,pkg);
-                    try{startActivity(i);}catch(Exception ignored){}
-                }
-            } else { /* This package has already been unlocked for this visit. */ }
-            if(!pkg.equals(unlockedPackage))unlockedPackage="";
+    static volatile String unlockedPackage = "";
+    static volatile boolean lockVisible = false;
+    private String foregroundPackage = "";
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null || event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence name = event.getPackageName();
+        if (name == null) return;
+
+        String pkg = name.toString();
+        if (pkg.isEmpty()) return;
+
+        // Ignore our own lock UI. Do not change foregroundPackage here.
+        if (pkg.equals(getPackageName())) return;
+
+        // Leaving an app ends its one-visit unlock session.
+        if (!foregroundPackage.isEmpty() && !pkg.equals(foregroundPackage)) {
+            if (foregroundPackage.equals(unlockedPackage)) unlockedPackage = "";
+        }
+        foregroundPackage = pkg;
+
+        if (pkg.equals(unlockedPackage)) return;
+
+        Set<String> protectedPackages = AppPrefs.getLockedPackages(this);
+        if (!protectedPackages.contains(pkg) || lockVisible) return;
+
+        // Set this before launching to prevent duplicate launches from the
+        // multiple window-state events Android can emit for one app launch.
+        lockVisible = true;
+        Intent intent = new Intent(this, LockActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        intent.putExtra(LockActivity.EXTRA_PACKAGE, pkg);
+        try {
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            lockVisible = false;
         }
     }
-    @Override public void onInterrupt(){}
+
+    @Override
+    public void onInterrupt() {
+        lockVisible = false;
+    }
 }
